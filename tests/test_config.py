@@ -1,3 +1,5 @@
+import pytest
+
 from podcast import config, secrets
 
 
@@ -49,3 +51,11 @@ def test_secrets_fall_back_to_ssm(monkeypatch):
     assert secrets.get("/podcast/healthcheck_url", "eu-west-1") == "from-ssm"
     assert calls == [("/podcast/healthcheck_url", True)]
     secrets.get.cache_clear()
+
+
+def test_publish_without_bucket_fails_clearly(monkeypatch):
+    from podcast import publish
+
+    monkeypatch.delenv("PODCAST_BUCKET", raising=False)
+    with pytest.raises(RuntimeError, match="PODCAST_BUCKET"):
+        publish.publish(config.load(), None, "2026-12-07", b"x", "t", "n", "tok")

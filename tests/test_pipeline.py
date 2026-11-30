@@ -3,6 +3,7 @@ from pathlib import Path
 
 from podcast import db
 from podcast.fetch.homepage import save_ranks
+from podcast.publish import feed_xml
 from podcast.script import (
     build_prompt,
     mark_used,
@@ -42,6 +43,17 @@ def test_top_articles_in_homepage_order_for_that_day(tmp_path):
     assert [a["title"] for a in arts] == ["t0", "t1", "t2", "t3", "t4"]
     prompt = build_prompt(arts)
     assert "--- 記事1 ---" in prompt and "Title: t0" in prompt and "【出力形式】" in prompt
+
+
+def test_feed_xml_is_private_and_lists_episodes(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    conn.execute(
+        "INSERT INTO episodes VALUES ('2026-11-30','t','n & m',123,'2026-11-30T20:00:00+00:00')"
+    )
+    xml = feed_xml("朝", "https://x/tok", conn.execute("SELECT * FROM episodes").fetchall())
+    assert "<itunes:block>yes</itunes:block>" in xml
+    assert 'url="https://x/tok/episodes/2026-11-30.mp3" length="123"' in xml
+    assert "n &amp; m" in xml
 
 
 def test_top_articles_skips_ones_used_by_other_episodes(tmp_path):
@@ -145,6 +157,23 @@ def test_default_episode_slug_depends_on_source():
     assert _ep(D, None, "economist") == "2026-11-30"
     assert _ep(D, None, "wsj") == "2026-11-30-wsj"
     assert _ep(D, "2026-11-30-wsj-2", "wsj") == "2026-11-30-wsj-2"
+
+
+def test_episode_title_with_label_and_extra_number():
+    from podcast.publish import episode_title
+
+    assert (
+        episode_title("エコノミスト", D, "2026-11-30", "2026-11-30")
+        == "2026年11月30日のエコノミスト"
+    )
+    assert (
+        episode_title("エコノミスト", D, "2026-11-30-2", "2026-11-30")
+        == "2026年11月30日のエコノミスト（2）"
+    )
+    assert episode_title("WSJ", D, "2026-11-30-wsj", "2026-11-30-wsj") == "2026年11月30日のWSJ"
+    assert (
+        episode_title("WSJ", D, "2026-11-30-wsj-2", "2026-11-30-wsj") == "2026年11月30日のWSJ（2）"
+    )
 
 
 def test_source_name_and_label_default_to_the_key():

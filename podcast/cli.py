@@ -1,4 +1,4 @@
-"""podcast fetch | script | login"""
+"""podcast fetch | script | audio | publish | login | voices"""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from typing import Annotated
 import typer
 
 from podcast import config as config_mod
-from podcast import db
+from podcast import db, secrets
 from podcast.config import Config
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -162,6 +162,77 @@ def script(
         usage,
         path,
     )
+
+
+@app.command()
+def audio(
+    day: DayOpt = None,
+    episode: EpOpt = None,
+    source: SourceOpt = "economist",
+    config: ConfigOpt = None,
+) -> None:
+    """One ElevenLabs dialogue request: script.txt -> episode.mp3."""
+    from podcast import elevenlabs
+    from podcast import script as script_mod
+
+    cfg = _setup(config)
+    _check_source(cfg, source)
+    folder = _folder(cfg, _ep(_day(day), episode, source))
+    script_path = folder / "script.txt"
+    if not script_path.exists():
+        log.error("no script in %s; run script first", folder)
+        raise typer.Exit(1)
+    log.info("using %s", script_path.name)
+    lines = script_mod.parse(script_path.read_text())
+    key = secrets.get(cfg.elevenlabs.api_key_param, cfg.aws.region)
+    mp3 = elevenlabs.dialogue(key, lines, cfg.elevenlabs.voices, cfg.elevenlabs.model)
+    mp3_path = folder / "episode.mp3"
+    mp3_path.write_bytes(mp3)
+    log.info("audio: %s (%d bytes)", mp3_path, mp3_path.stat().st_size)
+
+
+@app.command()
+def publish(
+    day: DayOpt = None,
+    episode: EpOpt = None,
+    source: SourceOpt = "economist",
+    config: ConfigOpt = None,
+) -> None:
+    """Upload episode.mp3 and rewrite the feed."""
+    from podcast import publish as publish_mod
+
+    cfg = _setup(config)
+    _check_source(cfg, source)
+    conn = db.connect(cfg.db_path)
+    d = _day(day)
+    ep = _ep(d, episode, source)
+    folder = _folder(cfg, ep)
+    mp3_path = folder / "episode.mp3"
+    if not mp3_path.exists():
+        log.error("no audio in %s; run audio first", folder)
+        raise typer.Exit(1)
+    log.info("using %s", mp3_path.name)
+    sources = json.loads((folder / "sources.json").read_text())
+    notes = "\n".join(f"{s['title']} — {s['url']}" for s in sources)
+    token = secrets.get(cfg.publish.token_param, cfg.aws.region)
+    title = publish_mod.episode_title(cfg.sources[source].label, d, ep, _default_ep(d, source))
+    publish_mod.publish(cfg, conn, ep, mp3_path.read_bytes(), title, notes, token)
+    log.info("published episode %s and updated the feed", ep)  # feed URL is secret: not logged
+
+
+@app.command()
+def voices(config: ConfigOpt = None) -> None:
+    """List ElevenLabs voices (to pick ids for config)."""
+    from podcast import elevenlabs
+
+    cfg = _setup(config)
+    key = secrets.get(cfg.elevenlabs.api_key_param, cfg.aws.region)
+    for v in elevenlabs.list_voices(key):
+        labels = v.get("labels") or {}
+        typer.echo(
+            f"{v['voice_id']}  {v['name']:25s} {labels.get('gender', '')} "
+            f"{labels.get('accent', '')} {labels.get('language', '')}"
+        )
 
 
 if __name__ == "__main__":
