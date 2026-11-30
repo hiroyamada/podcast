@@ -70,3 +70,27 @@ def build_prompt(
 def parse(script: str) -> list[tuple[str, str]]:
     """'男：...' / '女：...' lines -> [(speaker, text)]. Other lines are ignored."""
     return [(m[1], m[2]) for line in script.splitlines() if (m := LINE.match(line))]
+
+
+# A 5-minute two-host episode is roughly 60-100 lines and ~2,000 characters. These bounds (for
+# 5 minutes; they scale with the length) only catch broken output (wrong format, truncated,
+# runaway), not style.
+MIN_LINES, MIN_CHARS, MAX_CHARS = 20, 800, 8000
+
+
+def check(lines: list[tuple[str, str]], minutes: int = 5) -> str | None:
+    """None if the parsed script looks usable, else what's wrong with it."""
+    chars = sum(len(t) for _, t in lines)
+    k = minutes / 5
+    min_lines, min_chars, max_chars = (
+        round(MIN_LINES * k),
+        round(MIN_CHARS * k),
+        round(MAX_CHARS * k),
+    )
+    if len(lines) < min_lines:
+        return f"{len(lines)} 男/女 lines (want >= {min_lines})"
+    if not min_chars <= chars <= max_chars:
+        return f"{chars} characters (want {min_chars}-{max_chars})"
+    if len({s for s, _ in lines}) < 2:
+        return "only one speaker"
+    return None

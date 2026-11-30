@@ -1,4 +1,4 @@
-"""podcast fetch | script | audio | publish | cleanup | login | voices"""
+"""podcast fetch | script | audio | publish | cleanup | ping | login | voices"""
 
 from __future__ import annotations
 
@@ -106,11 +106,14 @@ def fetch(
     )
     log.info("fetch: %s; %d usable articles", stats, usable)
     if any(s.get("paywalled") or s.get("challenge") for s in stats.values()):
-        # A paywall or bot check usually means the login expired.
+        # A paywall or bot check usually means the login expired. Still make today's episode
+        # if enough articles are available; exit 3 (not retried) when there aren't.
         log.error(
             "fetch hit a paywall/bot check (see data/%s/html); the login may need renewing.",
             d.isoformat(),
         )
+        if usable < cfg.script.articles:
+            raise typer.Exit(3)
     if not usable:
         log.error("no usable articles (homepage blocked?); see data/%s/html", d.isoformat())
         raise typer.Exit(1)
@@ -145,6 +148,11 @@ def script(
     )
     folder = _folder(cfg, ep)
     path = folder / "script.txt"
+    if problem := script_mod.check(script_mod.parse(text), minutes):
+        rejected = folder / "script.rejected.txt"
+        rejected.write_text(text)
+        log.error("script rejected (%s); saved as %s", problem, rejected.name)
+        raise typer.Exit(4)
     script_mod.mark_used(conn, ep, arts)
     path.write_text(text)
     (folder / "sources.json").write_text(
@@ -186,6 +194,9 @@ def audio(
     lines = script_mod.parse(script_path.read_text())
     key = secrets.get(cfg.elevenlabs.api_key_param, cfg.aws.region)
     mp3 = elevenlabs.dialogue(key, lines, cfg.elevenlabs.voices, cfg.elevenlabs.model)
+    if len(mp3) < elevenlabs.MIN_MP3_BYTES:
+        log.error("audio rejected: only %d bytes", len(mp3))
+        raise typer.Exit(5)
     mp3_path = folder / "episode.mp3"
     mp3_path.write_bytes(mp3)
     log.info("audio: %s (%d bytes)", mp3_path, mp3_path.stat().st_size)
@@ -228,6 +239,23 @@ def cleanup(keep_days: int = 14, config: ConfigOpt = None) -> None:
     n_text = db.purge_old_text(conn, keep_days)
     n_dirs = db.purge_old_dirs(cfg.data_path, keep_days)
     log.info("cleanup: cleared %d article bodies, removed %d old day folders", n_text, n_dirs)
+
+
+@app.command()
+def ping(config: ConfigOpt = None) -> None:
+    """Tell healthchecks.io the episode is out; it alerts when no ping arrives on schedule."""
+    import httpx
+
+    cfg = _setup(config)
+    url = secrets.get(cfg.healthcheck_param, cfg.aws.region)
+    for attempt in range(3):
+        try:
+            httpx.get(url, timeout=10).raise_for_status()
+            log.info("healthcheck pinged")
+            return
+        except httpx.HTTPError as e:
+            log.warning("healthcheck ping attempt %d failed: %s", attempt + 1, e)
+    raise typer.Exit(1)
 
 
 @app.command()

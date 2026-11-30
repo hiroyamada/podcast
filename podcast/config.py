@@ -70,6 +70,7 @@ class Config(BaseModel):
     elevenlabs: ElevenLabsCfg
     publish: PublishCfg
     aws: AwsCfg = AwsCfg()
+    healthcheck_param: str = "/podcast/healthcheck_url"  # env HEALTHCHECK_URL overrides
 
     @model_validator(mode="after")
     def _fill_defaults(self) -> Config:

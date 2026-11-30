@@ -2,10 +2,12 @@ from datetime import date
 from pathlib import Path
 
 from podcast import db
+from podcast.elevenlabs import chunks
 from podcast.fetch.homepage import save_ranks
 from podcast.publish import feed_xml
 from podcast.script import (
     build_prompt,
+    check,
     mark_used,
     parse,
     top_articles,
@@ -147,6 +149,51 @@ def test_purge_old_dirs_only_touches_old_date_folders(tmp_path):
         "podcast.db",
         "spike",
     ]
+
+
+def test_check_rejects_broken_scripts():
+    from podcast.script import check
+
+    good = [("男", "あ" * 40), ("女", "い" * 40)] * 15
+    assert check(good) is None
+    assert "lines" in check(good[:4])
+    assert "one speaker" in check([("男", "あ" * 40)] * 30)
+    assert "characters" in check([("男", "あ" * 400), ("女", "い" * 400)] * 15)
+
+
+def test_dialogue_retries_server_errors_not_client_errors(monkeypatch):
+    import httpx
+    import pytest
+
+    from podcast import elevenlabs
+
+    codes = iter([503, 200])
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(next(codes), content=b"mp3"))
+    assert elevenlabs.dialogue("k", [("男", "x")], {"男": "v"}, sleep=lambda _: None) == b"mp3"
+
+    calls = []
+    monkeypatch.setattr(
+        httpx, "post", lambda *a, **k: calls.append(1) or httpx.Response(400, text="bad")
+    )
+    with pytest.raises(RuntimeError, match="400"):
+        elevenlabs.dialogue("k", [("男", "x")], {"男": "v"}, sleep=lambda _: None)
+    assert len(calls) == 1
+
+
+def test_prompt_and_check_scale_with_length(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    _fetched(conn, 10)
+    prompt = build_prompt(top_articles(conn, D, 10), minutes=15)
+    assert "15分間" in prompt and "今日の10本" in prompt and "{" not in prompt.split("---")[0]
+    lines = [("男", "あ" * 100), ("女", "い" * 100)] * 50  # 100 lines, 10,000 chars
+    assert check(lines, 15) is None
+    assert "characters" in check(lines, 5)
+
+
+def test_long_scripts_are_split_into_whole_lines():
+    lines = [("男", "あ" * 1000), ("女", "い" * 1500), ("男", "う" * 800), ("女", "え" * 10)]
+    assert [len(c) for c in chunks(lines, 3000)] == [2, 2]
+    assert [x for c in chunks(lines, 3000) for x in c] == lines
 
 
 def _wsj_fetched(conn, n, day=D):

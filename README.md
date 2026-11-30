@@ -32,3 +32,6 @@ uv run podcast voices                   # list ElevenLabs voice ids for config.y
 - `deploy/harden.sh` (once) moves the pipeline to a dedicated `podcast` user without sudo, with
   Chromium's sandbox on (AppArmor profile) and systemd hardening. `make deploy` updates its code.
 - `podcast cleanup` deletes article bodies, saved pages and old episode folders after 14 days.
+- A failed run is retried up to 3 times, 15 minutes apart, and resumes at the failed step.
+  Exit code 3 (login expired) is not retried. Scripts and MP3s are sanity-checked, and
+  healthchecks.io is pinged after a successful run (`/podcast/healthcheck_url`).

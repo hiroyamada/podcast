@@ -2,6 +2,9 @@
 Description=Daily news podcast run
 After=network-online.target xvfb.service
 Wants=network-online.target
+# Retry a failed run up to 3 more times; run-daily.sh resumes from the step that failed.
+StartLimitIntervalSec=8h
+StartLimitBurst=4
 
 [Service]
 Type=oneshot
@@ -15,6 +18,10 @@ Environment=TMPDIR=/home/podcast/.tmp
 ExecStartPre=/usr/bin/mkdir -p /home/podcast/.tmp
 ExecStart=/home/podcast/podcast/deploy/run-daily.sh
 TimeoutStartSec=2h
+Restart=on-failure
+RestartSec=15min
+# Exit 3 = login expired (paywall/bot check). Retrying won't fix it; renew the login instead.
+RestartPreventExitStatus=3
 # Hardening: no privilege escalation, read-only OS, writes only to the podcast user's home.
 NoNewPrivileges=yes
 ProtectSystem=strict
