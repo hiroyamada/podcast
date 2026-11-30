@@ -17,6 +17,9 @@ dependencies = [
     "typer>=0.12",
 ]
 
+[project.scripts]
+podcast = "podcast.cli:app"
+
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.5"]
 
