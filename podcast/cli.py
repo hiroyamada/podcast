@@ -1,4 +1,4 @@
-"""podcast fetch | script | audio | publish | login | voices"""
+"""podcast fetch | script | audio | publish | cleanup | login | voices"""
 
 from __future__ import annotations
 
@@ -218,6 +218,16 @@ def publish(
     title = publish_mod.episode_title(cfg.sources[source].label, d, ep, _default_ep(d, source))
     publish_mod.publish(cfg, conn, ep, mp3_path.read_bytes(), title, notes, token)
     log.info("published episode %s and updated the feed", ep)  # feed URL is secret: not logged
+
+
+@app.command()
+def cleanup(keep_days: int = 14, config: ConfigOpt = None) -> None:
+    """Delete article text, saved pages (logged-in HTML/screenshots) and audio older than N days."""
+    cfg = _setup(config)
+    conn = db.connect(cfg.db_path)
+    n_text = db.purge_old_text(conn, keep_days)
+    n_dirs = db.purge_old_dirs(cfg.data_path, keep_days)
+    log.info("cleanup: cleared %d article bodies, removed %d old day folders", n_text, n_dirs)
 
 
 @app.command()

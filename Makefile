@@ -27,7 +27,7 @@ sync:
 	$(SSH) 'cd podcast && { test ! -x ~/.local/bin/uv || ~/.local/bin/uv sync --locked --no-dev; }'
 
 deploy: sync
-	$(SSH) 'sudo cp podcast/deploy/podcast.service podcast/deploy/podcast.timer /etc/systemd/system/ && sudo systemctl daemon-reload'
+	$(SSH) 'podcast/deploy/promote.sh'
 
 ssh:
 	$(SSH)

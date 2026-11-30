@@ -122,6 +122,33 @@ def test_homepage_retries_then_saves_page(tmp_path):
     assert bad == [] and (tmp_path / "homepage-economist.html").exists()
 
 
+def test_purge_old_dirs_only_touches_old_date_folders(tmp_path):
+    from podcast.db import purge_old_dirs
+
+    for name in (
+        "2026-11-01",
+        "2026-11-01-2",
+        "2026-11-01-wsj",
+        "2026-11-01-wsj-2",
+        "2026-11-25",
+        "2026-11-25-wsj",
+        "spike",
+        "notes-2026-11-01",
+        "2026-11-01-foo",
+    ):
+        (tmp_path / name).mkdir()
+    (tmp_path / "podcast.db").write_text("x")
+    assert purge_old_dirs(tmp_path, 14, today=date(2026, 11, 30)) == 4
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "2026-11-01-foo",
+        "2026-11-25",
+        "2026-11-25-wsj",
+        "notes-2026-11-01",
+        "podcast.db",
+        "spike",
+    ]
+
+
 def _wsj_fetched(conn, n, day=D):
     save_ranks(conn, "wsj", [f"https://www.wsj.com/world/w{i}-abc" for i in range(n)], day)
     conn.execute(

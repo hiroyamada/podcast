@@ -29,3 +29,6 @@ uv run podcast voices                   # list ElevenLabs voice ids for config.y
 - `podcast.timer` runs `deploy/run-daily.sh` at 04:30 Asia/Tokyo.
 - Re-login on the box: `make tunnel`, then `~/podcast/deploy/novnc-login.sh economist`, open
   http://localhost:6080/vnc.html, log in, press Enter.
+- `deploy/harden.sh` (once) moves the pipeline to a dedicated `podcast` user without sudo, with
+  Chromium's sandbox on (AppArmor profile) and systemd hardening. `make deploy` updates its code.
+- `podcast cleanup` deletes article bodies, saved pages and old episode folders after 14 days.

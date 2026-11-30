@@ -30,6 +30,7 @@ def persistent_context(cfg: Config, *, headless: bool | None = None) -> Iterator
             locale=cfg.fetch.locale,
             timezone_id=cfg.fetch.timezone,
             proxy=proxy,
+            chromium_sandbox=True,  # needs deploy/harden.sh's AppArmor profile on Ubuntu 24.04
             args=["--disable-dev-shm-usage"],
         )
         try:
