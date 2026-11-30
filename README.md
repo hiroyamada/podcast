@@ -21,3 +21,11 @@ uv run podcast voices                   # list ElevenLabs voice ids for config.y
   `/podcast/feed_token`). Locally, env vars `OPENROUTER_API_KEY`, `ELEVENLABS_API_KEY` and
   `FEED_TOKEN` override them.
 - Set the S3 bucket with `PODCAST_BUCKET` (or `publish.bucket` in `config.local.yaml`).
+
+## Deployment
+
+- Box setup: `deploy/provision.sh` (EC2), `deploy/s3-setup.sh` (bucket), `make sync`, then
+  `deploy/bootstrap.sh` on the box. Set `PODCAST_HOST` and `PODCAST_BUCKET`.
+- `podcast.timer` runs `deploy/run-daily.sh` at 04:30 Asia/Tokyo.
+- Re-login on the box: `make tunnel`, then `~/podcast/deploy/novnc-login.sh economist`, open
+  http://localhost:6080/vnc.html, log in, press Enter.

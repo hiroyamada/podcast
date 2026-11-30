@@ -1,0 +1,14 @@
+[Unit]
+Description=Daily news podcast run
+After=network-online.target xvfb.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/podcast
+Environment=DISPLAY=:99
+Environment=PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-/home/ubuntu/podcast/.env
+ExecStart=/home/ubuntu/podcast/deploy/run-daily.sh
+TimeoutStartSec=2h
