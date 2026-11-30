@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+data/
+browser-profile/
+*.mp3
+*.wav
+.env
+config.local.yaml
+.DS_Store
+
+# Python packaging
+dist/
+*.egg-info/

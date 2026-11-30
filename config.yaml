@@ -1,0 +1,38 @@
+data_dir: data
+profile_dir: browser-profile     # logged-in Chromium profile (on the box's disk)
+
+sources:
+  economist:
+    name: The Economist       # named in the prompt
+    label: エコノミスト        # in episode titles
+    homepage: https://www.economist.com
+
+fetch:
+  homepage_top_n: 15        # stories read from the homepage, in order
+  max_articles: 8           # we only use 5; fetch a few spare
+  delay_seconds: [15, 40]
+  min_words: 300
+
+openrouter:
+  base_url: https://openrouter.ai/api/v1
+  api_key_param: /podcast/openrouter_key     # env OPENROUTER_API_KEY overrides
+
+script:
+  model: anthropic/claude-opus-5.5
+  articles: 5
+  minutes: 5
+
+elevenlabs:
+  api_key_param: /podcast/elevenlabs_key     # env ELEVENLABS_API_KEY overrides
+  model: eleven_v4
+  voices: {男: YtLXDp1ffXOa1EhXx19q, 女: 30Bl9aRayVzd7rYeBNHc}   # ElevenLabs voice ids (list yours with `podcast voices`)
+
+publish:
+  # The S3 bucket comes from the PODCAST_BUCKET env var (or set `bucket:` in config.local.yaml).
+  # The feed URL is https://<bucket>.s3.<region>.amazonaws.com/<token>/feed.xml unless `base_url` is set.
+  token_param: /podcast/feed_token
+  title: 朝のニュース
+  keep_episodes: 28
+
+aws:
+  region: ap-northeast-1
