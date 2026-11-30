@@ -1,9 +1,14 @@
-"""Pick the day's top articles."""
+"""Pick the day's top articles and write the script with one prompt."""
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from datetime import date
+from pathlib import Path
+
+PROMPT = Path(__file__).parent / "prompt_ja.md"
+LINE = re.compile(r"^\s*(男|女)\s*[:：]\s*(.+?)\s*$")
 
 
 def top_articles(
@@ -37,3 +42,31 @@ def mark_used(conn: sqlite3.Connection, episode: str, articles: list[sqlite3.Row
         "UPDATE articles SET used_in = ? WHERE id = ?", [(episode, a["id"]) for a in articles]
     )
     conn.commit()
+
+
+def build_prompt(
+    articles: list[sqlite3.Row], minutes: int = 5, source: str = "The Economist"
+) -> str:
+    head = (
+        PROMPT.read_text()
+        .strip()
+        .replace("{minutes}", str(minutes))
+        .replace("{articles}", str(len(articles)))
+        .replace("{source}", source)
+    )
+    parts = [head, ""]
+    for i, a in enumerate(articles, 1):
+        parts += [
+            f"--- 記事{i} ---",
+            f"Title: {a['title']}",
+            f"Subtitle: {a['dek']}",
+            "",
+            a["text"].strip(),
+            "",
+        ]
+    return "\n".join(parts)
+
+
+def parse(script: str) -> list[tuple[str, str]]:
+    """'男：...' / '女：...' lines -> [(speaker, text)]. Other lines are ignored."""
+    return [(m[1], m[2]) for line in script.splitlines() if (m := LINE.match(line))]

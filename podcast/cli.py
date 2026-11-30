@@ -1,7 +1,8 @@
-"""podcast fetch | login"""
+"""podcast fetch | script | login"""
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import date
 from pathlib import Path
@@ -113,6 +114,54 @@ def fetch(
     if not usable:
         log.error("no usable articles (homepage blocked?); see data/%s/html", d.isoformat())
         raise typer.Exit(1)
+
+
+@app.command()
+def script(
+    day: DayOpt = None,
+    episode: EpOpt = None,
+    source: SourceOpt = "economist",
+    config: ConfigOpt = None,
+) -> None:
+    """One prompt -> script.txt (skips articles covered by earlier episodes)."""
+    from podcast import llm
+    from podcast import script as script_mod
+
+    cfg = _setup(config)
+    _check_source(cfg, source)
+    minutes = cfg.script.minutes
+    conn = db.connect(cfg.db_path)
+    d = _day(day)
+    ep = _ep(d, episode, source)
+    arts = script_mod.top_articles(conn, d, cfg.script.articles, ep, source)
+    if not arts:
+        log.error("no fetched %s articles for %s; run fetch first", source, d.isoformat())
+        raise typer.Exit(1)
+    if len(arts) < cfg.script.articles:
+        log.warning("only %d unused articles available", len(arts))
+    log.info("model %s; articles: %s", cfg.script.model, [a["title"] for a in arts])
+    text, usage = llm.complete(
+        cfg, script_mod.build_prompt(arts, minutes, cfg.sources[source].name)
+    )
+    folder = _folder(cfg, ep)
+    path = folder / "script.txt"
+    script_mod.mark_used(conn, ep, arts)
+    path.write_text(text)
+    (folder / "sources.json").write_text(
+        json.dumps(
+            [{"id": a["id"], "title": a["title"], "url": a["url"]} for a in arts],
+            ensure_ascii=False,
+            indent=1,
+        )
+    )
+    lines = script_mod.parse(text)
+    log.info(
+        "script: %d lines, %d chars, usage %s -> %s",
+        len(lines),
+        sum(len(t) for _, t in lines),
+        usage,
+        path,
+    )
 
 
 if __name__ == "__main__":

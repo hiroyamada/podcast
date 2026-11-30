@@ -1,7 +1,65 @@
 from datetime import date
 from pathlib import Path
 
+from podcast import db
+from podcast.fetch.homepage import save_ranks
+from podcast.script import (
+    build_prompt,
+    mark_used,
+    parse,
+    top_articles,
+)
+
+
+def test_parse_script_lines():
+    text = "男：おはようございます。\n\n女: 以下のニュースです。\n（BGM）\n男：では次です。"
+    assert parse(text) == [
+        ("男", "おはようございます。"),
+        ("女", "以下のニュースです。"),
+        ("男", "では次です。"),
+    ]
+
+
 D = date(2026, 11, 30)
+
+
+def _fetched(conn, n, day=D):
+    save_ranks(
+        conn, "economist", [f"https://www.economist.com/x/2026/11/30/s{i}" for i in range(n)], day
+    )
+    conn.execute(
+        "UPDATE articles SET fetch_status='ok', text='body', title='t' || "
+        "(homepage_rank - 1) WHERE discovered_on = ?",
+        (day.isoformat(),),
+    )
+
+
+def test_top_articles_in_homepage_order_for_that_day(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    _fetched(conn, 3, date(2026, 11, 29))
+    _fetched(conn, 7)
+    arts = top_articles(conn, D, 5)
+    assert [a["title"] for a in arts] == ["t0", "t1", "t2", "t3", "t4"]
+    prompt = build_prompt(arts)
+    assert "--- 記事1 ---" in prompt and "Title: t0" in prompt and "【出力形式】" in prompt
+
+
+def test_top_articles_skips_ones_used_by_other_episodes(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    _fetched(conn, 8)
+    first = top_articles(conn, D, 5, "2026-11-30")
+    mark_used(conn, "2026-11-30", first)
+    second = top_articles(conn, D, 5, "2026-11-30-2")
+    assert {a["title"] for a in second} == {"t5", "t6", "t7"}
+    again = top_articles(conn, D, 5, "2026-11-30")  # re-running keeps its own articles
+    assert [a["title"] for a in again] == [a["title"] for a in first]
+
+
+def test_top_articles_skips_newsletters(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    _fetched(conn, 2)
+    conn.execute("UPDATE articles SET title='Plot Twist newsletter: Books' WHERE title='t0'")
+    assert [a["title"] for a in top_articles(conn, D, 5)] == ["t1"]
 
 
 class _Page:
@@ -50,6 +108,43 @@ def test_homepage_retries_then_saves_page(tmp_path):
         tmp_path,
     )
     assert bad == [] and (tmp_path / "homepage-economist.html").exists()
+
+
+def _wsj_fetched(conn, n, day=D):
+    save_ranks(conn, "wsj", [f"https://www.wsj.com/world/w{i}-abc" for i in range(n)], day)
+    conn.execute(
+        "UPDATE articles SET fetch_status='ok', text='body', title='w' || "
+        "(homepage_rank - 1) WHERE source = 'wsj' AND discovered_on = ?",
+        (day.isoformat(),),
+    )
+
+
+def test_top_articles_filters_by_source(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    _fetched(conn, 3)
+    _wsj_fetched(conn, 2)
+    assert [a["title"] for a in top_articles(conn, D, 5, source="wsj")] == ["w0", "w1"]
+    assert [a["title"] for a in top_articles(conn, D, 5, source="economist")] == ["t0", "t1", "t2"]
+    assert len(top_articles(conn, D, 10)) == 5  # no source: every source
+    mark_used(conn, "2026-11-30-wsj", top_articles(conn, D, 5, "2026-11-30-wsj", "wsj"))
+    assert len(top_articles(conn, D, 5, "2026-11-30", "economist")) == 3  # untouched
+    assert top_articles(conn, D, 5, "2026-11-30-wsj-2", "wsj") == []
+
+
+def test_prompt_names_the_source(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    _fetched(conn, 1)
+    assert "以下のThe Economistの記事" in build_prompt(top_articles(conn, D, 1))
+    prompt = build_prompt(top_articles(conn, D, 1), source="The Wall Street Journal")
+    assert "以下のThe Wall Street Journalの記事" in prompt and "{source}" not in prompt
+
+
+def test_default_episode_slug_depends_on_source():
+    from podcast.cli import _ep
+
+    assert _ep(D, None, "economist") == "2026-11-30"
+    assert _ep(D, None, "wsj") == "2026-11-30-wsj"
+    assert _ep(D, "2026-11-30-wsj-2", "wsj") == "2026-11-30-wsj-2"
 
 
 def test_source_name_and_label_default_to_the_key():
