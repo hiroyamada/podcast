@@ -10,8 +10,8 @@ from typing import Annotated
 
 import typer
 
+from podcast import attempts, db, secrets
 from podcast import config as config_mod
-from podcast import db, secrets
 from podcast.config import Config
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -126,7 +126,7 @@ def script(
     source: SourceOpt = "economist",
     config: ConfigOpt = None,
 ) -> None:
-    """One prompt -> script.txt (skips articles covered by earlier episodes)."""
+    """One prompt -> script.N.txt, a new attempt (skips articles covered by earlier episodes)."""
     from podcast import llm
     from podcast import script as script_mod
 
@@ -146,16 +146,15 @@ def script(
     text, usage = llm.complete(
         cfg, script_mod.build_prompt(arts, minutes, cfg.sources[source].name)
     )
-    folder = _folder(cfg, ep)
-    path = folder / "script.txt"
+    path = attempts.next_path(_folder(cfg, ep), "script", "txt")
     if problem := script_mod.check(script_mod.parse(text), minutes):
-        rejected = folder / "script.rejected.txt"
+        rejected = attempts.rejected_path(path)
         rejected.write_text(text)
         log.error("script rejected (%s); saved as %s", problem, rejected.name)
         raise typer.Exit(4)
     script_mod.mark_used(conn, ep, arts)
     path.write_text(text)
-    (folder / "sources.json").write_text(
+    path.with_suffix(".json").write_text(
         json.dumps(
             [{"id": a["id"], "title": a["title"], "url": a["url"]} for a in arts],
             ensure_ascii=False,
@@ -179,15 +178,15 @@ def audio(
     source: SourceOpt = "economist",
     config: ConfigOpt = None,
 ) -> None:
-    """One ElevenLabs dialogue request: script.txt -> episode.mp3."""
+    """One ElevenLabs dialogue request: the latest script -> episode.N.mp3, a new attempt."""
     from podcast import elevenlabs
     from podcast import script as script_mod
 
     cfg = _setup(config)
     _check_source(cfg, source)
     folder = _folder(cfg, _ep(_day(day), episode, source))
-    script_path = folder / "script.txt"
-    if not script_path.exists():
+    script_path = attempts.latest(folder, "script", "txt")
+    if not script_path:
         log.error("no script in %s; run script first", folder)
         raise typer.Exit(1)
     log.info("using %s", script_path.name)
@@ -197,8 +196,10 @@ def audio(
     if len(mp3) < elevenlabs.MIN_MP3_BYTES:
         log.error("audio rejected: only %d bytes", len(mp3))
         raise typer.Exit(5)
-    mp3_path = folder / "episode.mp3"
+    mp3_path = attempts.next_path(folder, "episode", "mp3")
     mp3_path.write_bytes(mp3)
+    # The show notes travel with the audio, so a later script attempt can't mismatch them.
+    mp3_path.with_suffix(".json").write_text(attempts.sources_for(script_path).read_text())
     log.info("audio: %s (%d bytes)", mp3_path, mp3_path.stat().st_size)
 
 
@@ -209,7 +210,7 @@ def publish(
     source: SourceOpt = "economist",
     config: ConfigOpt = None,
 ) -> None:
-    """Upload episode.mp3 and rewrite the feed."""
+    """Upload the latest episode.N.mp3 and rewrite the feed."""
     from podcast import publish as publish_mod
 
     cfg = _setup(config)
@@ -218,12 +219,12 @@ def publish(
     d = _day(day)
     ep = _ep(d, episode, source)
     folder = _folder(cfg, ep)
-    mp3_path = folder / "episode.mp3"
-    if not mp3_path.exists():
+    mp3_path = attempts.latest(folder, "episode", "mp3")
+    if not mp3_path:
         log.error("no audio in %s; run audio first", folder)
         raise typer.Exit(1)
     log.info("using %s", mp3_path.name)
-    sources = json.loads((folder / "sources.json").read_text())
+    sources = json.loads(attempts.sources_for(mp3_path).read_text())
     notes = "\n".join(f"{s['title']} — {s['url']}" for s in sources)
     token = secrets.get(cfg.publish.token_param, cfg.aws.region)
     title = publish_mod.episode_title(cfg.sources[source].label, d, ep, _default_ep(d, source))

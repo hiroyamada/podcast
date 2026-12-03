@@ -21,6 +21,8 @@ The schedule, run buttons, retries and logs are GitHub Actions: **Actions -> Dai
 The jobs run on a self-hosted runner (label `podcast`) on the box, because fetching needs the
 box's IP and its logged-in browser profile. Each run checks out the latest `main`, so pushing is
 deploying. Data and the profile live in `/home/podcast/podcast` (`PODCAST_HOME`).
+- Every attempt is kept: `data/<episode>/script.N.txt` and `episode.N.mp3`, each with a JSON
+  sidecar of its source articles. Each step reads the latest good attempt.
 
 Locally, each step is a command:
 
