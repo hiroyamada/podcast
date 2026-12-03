@@ -6,6 +6,7 @@ from podcast.elevenlabs import chunks
 from podcast.fetch.homepage import save_ranks
 from podcast.publish import feed_xml
 from podcast.script import (
+    articles_of,
     build_prompt,
     check,
     mark_used,
@@ -194,6 +195,13 @@ def test_long_scripts_are_split_into_whole_lines():
     lines = [("男", "あ" * 1000), ("女", "い" * 1500), ("男", "う" * 800), ("女", "え" * 10)]
     assert [len(c) for c in chunks(lines, 3000)] == [2, 2]
     assert [x for c in chunks(lines, 3000) for x in c] == lines
+
+
+def test_articles_of_an_episode_for_a_remake(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    _fetched(conn, 8)
+    mark_used(conn, "2026-11-30-2", top_articles(conn, D, 3, "2026-11-30-2"))
+    assert [a["title"] for a in articles_of(conn, "2026-11-30-2")] == ["t0", "t1", "t2"]
 
 
 def _wsj_fetched(conn, n, day=D):

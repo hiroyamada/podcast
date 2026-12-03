@@ -36,6 +36,15 @@ def top_articles(
     ).fetchall()
 
 
+def articles_of(conn: sqlite3.Connection, episode: str) -> list[sqlite3.Row]:
+    """The articles another episode covered, in homepage order (to remake it differently)."""
+    return conn.execute(
+        """SELECT id, title, dek, url, text FROM articles
+           WHERE used_in = ? AND text IS NOT NULL ORDER BY homepage_rank""",
+        (episode,),
+    ).fetchall()
+
+
 def mark_used(conn: sqlite3.Connection, episode: str, articles: list[sqlite3.Row]) -> None:
     conn.execute("UPDATE articles SET used_in = NULL WHERE used_in = ?", (episode,))
     conn.executemany(

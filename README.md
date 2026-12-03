@@ -23,6 +23,8 @@ box's IP and its logged-in browser profile. Each run checks out the latest `main
 deploying. Data and the profile live in `/home/podcast/podcast` (`PODCAST_HOME`).
 - Every attempt is kept: `data/<episode>/script.N.txt` and `episode.N.mp3`, each with a JSON
   sidecar of its source articles. Each step reads the latest good attempt.
+- `episode`, `articles`, `minutes`, `model` and `articles_from` are run options: a longer or
+  extra episode, another script model, or a remake of an earlier episode's articles.
 
 Locally, each step is a command:
 

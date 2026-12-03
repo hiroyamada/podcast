@@ -24,6 +24,14 @@ EpOpt = Annotated[
         "--episode", help="Episode name (default: the day). Use e.g. 2026-11-30-2 for an extra one."
     ),
 ]
+ArticlesOpt = Annotated[
+    int | None,
+    typer.Option("--articles", help="Number of articles (default: script.articles in config)"),
+]
+MinutesOpt = Annotated[
+    int | None,
+    typer.Option("--minutes", help="Episode length in minutes (default: script.minutes in config)"),
+]
 SourceOpt = Annotated[
     str, typer.Option("--source", help="economist | wsj (the WSJ episode is named YYYY-MM-DD-wsj)")
 ]
@@ -76,6 +84,7 @@ def login(
 @app.command()
 def fetch(
     day: DayOpt = None,
+    articles: ArticlesOpt = None,
     source: SourceOpt = "economist",
     config: ConfigOpt = None,
 ) -> None:
@@ -87,6 +96,12 @@ def fetch(
 
     cfg = _setup(config)
     _check_source(cfg, source)
+    if articles and articles > cfg.script.articles:
+        # More articles than usual (e.g. an extra, longer episode): read further down the
+        # homepage and fetch a few spares beyond the ones wanted.
+        cfg.fetch.homepage_top_n += articles
+        cfg.fetch.max_articles = max(cfg.fetch.max_articles, articles + 3)
+        cfg.script.articles = articles
     conn = db.connect(cfg.db_path)
     d = _day(day)
     html_dir = cfg.data_path / d.isoformat() / "html"
@@ -123,7 +138,15 @@ def fetch(
 def script(
     day: DayOpt = None,
     episode: EpOpt = None,
+    articles: ArticlesOpt = None,
+    minutes: MinutesOpt = None,
     source: SourceOpt = "economist",
+    model: Annotated[
+        str | None, typer.Option(help="OpenRouter model id (default: script.model in config)")
+    ] = None,
+    articles_from: Annotated[
+        str | None, typer.Option(help="Use the articles of this earlier episode (a remake)")
+    ] = None,
     config: ConfigOpt = None,
 ) -> None:
     """One prompt -> script.N.txt, a new attempt (skips articles covered by earlier episodes)."""
@@ -132,11 +155,17 @@ def script(
 
     cfg = _setup(config)
     _check_source(cfg, source)
-    minutes = cfg.script.minutes
+    cfg.script.articles = articles or cfg.script.articles
+    minutes = minutes or cfg.script.minutes
+    cfg.script.model = model or cfg.script.model
     conn = db.connect(cfg.db_path)
     d = _day(day)
     ep = _ep(d, episode, source)
-    arts = script_mod.top_articles(conn, d, cfg.script.articles, ep, source)
+    if articles_from:
+        arts = script_mod.articles_of(conn, articles_from)
+        cfg.script.articles = len(arts) or cfg.script.articles
+    else:
+        arts = script_mod.top_articles(conn, d, cfg.script.articles, ep, source)
     if not arts:
         log.error("no fetched %s articles for %s; run fetch first", source, d.isoformat())
         raise typer.Exit(1)
@@ -152,7 +181,8 @@ def script(
         rejected.write_text(text)
         log.error("script rejected (%s); saved as %s", problem, rejected.name)
         raise typer.Exit(4)
-    script_mod.mark_used(conn, ep, arts)
+    if not articles_from:  # a remake leaves the articles marked as the original's
+        script_mod.mark_used(conn, ep, arts)
     path.write_text(text)
     path.with_suffix(".json").write_text(
         json.dumps(
