@@ -1,6 +1,6 @@
 """Persistent, headful Chromium context shared by homepage ranking, fetching and re-login.
 
-On the box, Chromium renders into Xvfb (DISPLAY=:99, started by deploy/bootstrap.sh). The
+On the box, Chromium renders into Xvfb (DISPLAY=:99, started by deploy/setup-box.sh). The
 profile directory lives on the box's disk so cookies survive between runs.
 """
 
@@ -30,7 +30,7 @@ def persistent_context(cfg: Config, *, headless: bool | None = None) -> Iterator
             locale=cfg.fetch.locale,
             timezone_id=cfg.fetch.timezone,
             proxy=proxy,
-            chromium_sandbox=True,  # needs deploy/harden.sh's AppArmor profile on Ubuntu 24.04
+            chromium_sandbox=True,  # needs the AppArmor profile from deploy/setup-box.sh on Ubuntu 24.04
             args=["--disable-dev-shm-usage"],
         )
         try:

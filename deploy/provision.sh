@@ -52,4 +52,4 @@ ID=$(aws ec2 run-instances --image-id $AMI --instance-type $TYPE --key-name $NAM
 aws ec2 wait instance-running --instance-ids $ID
 IP=$(aws ec2 describe-instances --instance-ids $ID --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
 echo "instance $ID at $IP"
-echo "next: deploy/s3-setup.sh, then PODCAST_HOST=$IP make sync && ssh -i ~/.ssh/$NAME.pem ubuntu@$IP podcast/deploy/bootstrap.sh"
+echo "next: deploy/s3-setup.sh, then PODCAST_HOST=$IP PODCAST_BUCKET=<bucket> make setup-box"

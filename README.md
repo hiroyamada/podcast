@@ -6,32 +6,42 @@ episode, for use with your own subscription.
     fetch (homepage order, logged-in Chromium) -> script (one prompt)
       -> audio (one ElevenLabs dialogue request) -> publish (S3 + private RSS)
 
+## Running it
+
+The schedule, run buttons, retries and logs are GitHub Actions: **Actions -> Daily episode**.
+
+- A systemd timer on the box starts the workflow at 04:30 Tokyo time (`deploy/trigger.py`);
+  GitHub's own `schedule:` ran hours late or skipped days. Each step retries up to 3 times, 10
+  minutes apart; an expired login (exit 3) fails at once.
+- **Run workflow** runs every step or only one (`step`), for today or any `day`, and an extra
+  episode with `episode` (e.g. `2026-12-01-2`).
+- A failed run: fix the cause, then **Re-run failed jobs** to resume from the failed step.
+- healthchecks.io is pinged after each published episode.
+
+The jobs run on a self-hosted runner (label `podcast`) on the box, because fetching needs the
+box's IP and its logged-in browser profile. Each run checks out the latest `main`, so pushing is
+deploying. Data and the profile live in `/home/podcast/podcast` (`PODCAST_HOME`).
+
+Locally, each step is a command:
+
 ```bash
-uv run playwright install chromium
-uv run podcast login --site economist   # log in once by hand; the profile keeps the cookies
-uv run podcast fetch                    # --day YYYY-MM-DD, --source economist
-uv run podcast script
-uv run podcast audio
-uv run podcast publish
+uv run podcast fetch                    # or script / audio / publish
+uv run podcast script --day 2026-11-30
 uv run podcast voices                   # list ElevenLabs voice ids for config.yaml
 ```
 
 - The prompt is `podcast/prompt_ja.md`. Edit it to change the show.
-- Secrets live in AWS SSM (`/podcast/openrouter_key`, `/podcast/elevenlabs_key`,
-  `/podcast/feed_token`). Locally, env vars `OPENROUTER_API_KEY`, `ELEVENLABS_API_KEY` and
-  `FEED_TOKEN` override them.
-- Set the S3 bucket with `PODCAST_BUCKET` (or `publish.bucket` in `config.local.yaml`).
+- Secrets live in SSM (`/podcast/openrouter_key`, `/podcast/elevenlabs_key`,
+  `/podcast/feed_token`, `/podcast/healthcheck_url`). Locally, env vars `OPENROUTER_API_KEY`
+  and `ELEVENLABS_API_KEY` override.
+- Set the S3 bucket with `PODCAST_BUCKET`.
 
-## Deployment
+## The box
 
-- Box setup: `deploy/provision.sh` (EC2), `deploy/s3-setup.sh` (bucket), `make sync`, then
-  `deploy/bootstrap.sh` on the box. Set `PODCAST_HOST` and `PODCAST_BUCKET`.
-- `podcast.timer` runs `deploy/run-daily.sh` at 04:30 Asia/Tokyo.
-- Re-login on the box: `make tunnel`, then `~/podcast/deploy/novnc-login.sh economist`, open
-  http://localhost:6080/vnc.html, log in, press Enter.
-- `deploy/harden.sh` (once) moves the pipeline to a dedicated `podcast` user without sudo, with
-  Chromium's sandbox on (AppArmor profile) and systemd hardening. `make deploy` updates its code.
-- `podcast cleanup` deletes article bodies, saved pages and old episode folders after 14 days.
-- A failed run is retried up to 3 times, 15 minutes apart, and resumes at the failed step.
-  Exit code 3 (login expired) is not retried. Scripts and MP3s are sanity-checked, and
-  healthchecks.io is pinged after a successful run (`/podcast/healthcheck_url`).
+- Renew the login: `make login`, open http://localhost:6080/vnc.html, log in, press Enter in
+  the terminal.
+- New box: `deploy/provision.sh`, `deploy/s3-setup.sh`, then
+  `make setup-box PODCAST_HOST=<address> PODCAST_BUCKET=<bucket>` (packages, the no-sudo
+  `podcast` user, Chromium's AppArmor profile, the Actions runner under systemd hardening, the
+  04:30 timer). `make setup-box` is safe to re-run.
+- Runner log: `make logs`. Shell: `make ssh`.

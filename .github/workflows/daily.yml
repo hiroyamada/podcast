@@ -1,0 +1,104 @@
+name: Daily episode
+
+# Runs on the box (self-hosted runner, label `podcast`): the fetch needs its fixed IP and
+# the logged-in browser profile. Data and the profile live in $PODCAST_HOME, outside the
+# checkout. Each step is retried by deploy/retry.sh; "Re-run failed jobs" resumes a run.
+#
+# Started at 04:30 Tokyo time by podcast-trigger.timer on the box (deploy/trigger.py), not by
+# `schedule:`, which ran hours late or not at all.
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: Run every step, or only this one
+        type: choice
+        options: [all, fetch, script, audio, publish]
+        default: all
+      day:
+        description: Day as YYYY-MM-DD (empty = today in Tokyo)
+        required: false
+      episode:
+        description: Episode name for an extra episode, e.g. 2026-12-01-2 (empty = the day)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily
+  cancel-in-progress: false
+
+env:
+  PODCAST_HOME: /home/podcast/podcast
+  EPISODE: ${{ inputs.episode }}
+
+jobs:
+  day:
+    name: pick day
+    runs-on: [self-hosted, podcast]
+    outputs:
+      day: ${{ steps.day.outputs.day }}
+    steps:
+      # Fixed once per run, so "Re-run failed jobs" the next morning still means this day.
+      - id: day
+        env:
+          DAY: ${{ inputs.day }}
+        run: |
+          day=${DAY:-$(TZ=Asia/Tokyo date +%F)}
+          [[ $day =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "::error::bad day: $day"; exit 1; }
+          if [[ -n $EPISODE && ! $EPISODE =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]+)?$ ]]; then
+            echo "::error::bad episode: $EPISODE"; exit 1
+          fi
+          echo "day=$day" >> "$GITHUB_OUTPUT"
+
+  fetch:
+    needs: day
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["all","fetch"]'), inputs.step || 'all') }}
+    runs-on: [self-hosted, podcast]
+    timeout-minutes: 90
+    env:
+      DAY: ${{ needs.day.outputs.day }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: uv sync --locked --no-dev && uv run --no-sync playwright install chromium
+      - run: deploy/retry.sh uv run --no-sync podcast fetch --day "$DAY"
+
+  script:
+    needs: [day, fetch]
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["all","script"]'), inputs.step || 'all') }}
+    runs-on: [self-hosted, podcast]
+    timeout-minutes: 60
+    env:
+      DAY: ${{ needs.day.outputs.day }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: uv sync --locked --no-dev
+      - run: deploy/retry.sh uv run --no-sync podcast script --day "$DAY" ${EPISODE:+--episode "$EPISODE"}
+
+  audio:
+    needs: [day, script]
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["all","audio"]'), inputs.step || 'all') }}
+    runs-on: [self-hosted, podcast]
+    timeout-minutes: 60
+    env:
+      DAY: ${{ needs.day.outputs.day }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: uv sync --locked --no-dev
+      - run: deploy/retry.sh uv run --no-sync podcast audio --day "$DAY" ${EPISODE:+--episode "$EPISODE"}
+
+  publish:
+    needs: [day, audio]
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["all","publish"]'), inputs.step || 'all') }}
+    runs-on: [self-hosted, podcast]
+    timeout-minutes: 30
+    env:
+      DAY: ${{ needs.day.outputs.day }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: uv sync --locked --no-dev
+      - run: deploy/retry.sh uv run --no-sync podcast publish --day "$DAY" ${EPISODE:+--episode "$EPISODE"}
+      - name: delete local files older than 14 days
+        run: uv run --no-sync podcast cleanup
+      - name: tell healthchecks.io the episode is out
+        run: uv run --no-sync podcast ping
