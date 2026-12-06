@@ -1,0 +1,7 @@
+[Unit]
+Description=Read the WSJ homepage stories with Claude in Chrome into the podcast inbox
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/podcast-reader/env
+ExecStart=%h/podcast-reader/wsj-reader.sh

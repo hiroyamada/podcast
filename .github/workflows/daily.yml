@@ -1,14 +1,22 @@
-name: Daily episode
+name: Daily episodes
 
-# Runs on the box (self-hosted runner, label `podcast`): the fetch needs its fixed IP and
-# the logged-in browser profile. Data and the profile live in $PODCAST_HOME, outside the
-# checkout. Each step is retried by deploy/retry.sh; "Re-run failed jobs" resumes a run.
+# Two independent episodes every morning, The Economist and the WSJ, in the same feed. Each is
+# one call of episode.yml (fetch -> script -> audio -> publish, on the box: self-hosted runner,
+# label `podcast`; the fetch needs its fixed IP and the logged-in browser profile). A source that
+# fails (bot check, expired login) does not stop the other. Data and the profile live in
+# $PODCAST_HOME, outside the checkout. Each step is retried by deploy/retry.sh; "Re-run failed
+# jobs" resumes a run. One runner, so the jobs run one after another.
 #
-# Started at 04:30 Tokyo time by podcast-trigger.timer on the box (deploy/trigger.py), not by
-# `schedule:`, which ran hours late or not at all.
+# Started at 04:30 Tokyo time by podcast-trigger.timer on the box (deploy/trigger.py, which sends
+# no inputs: every source), not by `schedule:`, which ran hours late or not at all.
 on:
   workflow_dispatch:
     inputs:
+      source:
+        description: Which source's episode
+        type: choice
+        options: [all, economist, wsj]
+        default: all
       step:
         description: Run every step, or only this one
         type: choice
@@ -18,7 +26,7 @@ on:
         description: Day as YYYY-MM-DD (empty = today in Tokyo)
         required: false
       episode:
-        description: Episode name for an extra episode, e.g. 2026-12-01-2 (empty = the day)
+        description: Episode name for an extra episode, e.g. 2026-12-01-2 or 2026-12-01-wsj-2 (needs one source; empty = the day)
         required: false
       articles:
         description: Number of articles (empty = config, 5)
@@ -30,7 +38,7 @@ on:
         description: Script model on OpenRouter, e.g. anthropic/claude-fable-5.2 (empty = config)
         required: false
       articles_from:
-        description: Remake with the articles of this episode, e.g. 2026-12-03-15 (empty = next unused)
+        description: Remake with the articles of this episode, e.g. 2026-12-03-15 (needs one source; empty = next unused)
         required: false
 
 permissions:
@@ -40,20 +48,19 @@ concurrency:
   group: daily
   cancel-in-progress: false
 
-env:
-  PODCAST_HOME: /home/podcast/podcast
-  EPISODE: ${{ inputs.episode }}
-  ARTICLES: ${{ inputs.articles }}
-  MINUTES: ${{ inputs.minutes }}
-  MODEL: ${{ inputs.model }}
-  ARTICLES_FROM: ${{ inputs.articles_from }}
-
 jobs:
   day:
     name: pick day
     runs-on: [self-hosted, podcast]
     outputs:
       day: ${{ steps.day.outputs.day }}
+    env:
+      SOURCE: ${{ inputs.source || 'all' }}
+      EPISODE: ${{ inputs.episode }}
+      ARTICLES: ${{ inputs.articles }}
+      MINUTES: ${{ inputs.minutes }}
+      MODEL: ${{ inputs.model }}
+      ARTICLES_FROM: ${{ inputs.articles_from }}
     steps:
       # Fixed once per run, so "Re-run failed jobs" the next morning still means this day.
       - id: day
@@ -62,69 +69,43 @@ jobs:
         run: |
           day=${DAY:-$(TZ=Asia/Tokyo date +%F)}
           [[ $day =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "::error::bad day: $day"; exit 1; }
-          if [[ -n $EPISODE && ! $EPISODE =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]+)?$ ]]; then
-            echo "::error::bad episode: $EPISODE"; exit 1
-          fi
+          # An extra episode or a remake names one source's episode: YYYY-MM-DD[-wsj][-N].
+          suffix=; [[ $SOURCE == wsj ]] && suffix=-wsj
+          for e in "$EPISODE" "$ARTICLES_FROM"; do
+            [[ -z $e ]] && continue
+            [[ $SOURCE != all ]] || { echo "::error::episode/articles_from need a single source"; exit 1; }
+            [[ $e =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}${suffix}(-[0-9]+)?$ ]] || { echo "::error::bad episode for $SOURCE: $e"; exit 1; }
+          done
           for n in "$ARTICLES" "$MINUTES"; do
             [[ -z $n || $n =~ ^[1-9][0-9]?$ ]] || { echo "::error::bad number: $n"; exit 1; }
           done
           [[ -z $MODEL || $MODEL =~ ^[a-z0-9._-]+/[a-z0-9._:-]+$ ]] || { echo "::error::bad model: $MODEL"; exit 1; }
-          if [[ -n $ARTICLES_FROM && ! $ARTICLES_FROM =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]+)?$ ]]; then
-            echo "::error::bad articles_from: $ARTICLES_FROM"; exit 1
-          fi
           echo "day=$day" >> "$GITHUB_OUTPUT"
 
-  fetch:
+  economist:
     needs: day
-    if: ${{ !cancelled() && !failure() && contains(fromJSON('["all","fetch"]'), inputs.step || 'all') }}
-    runs-on: [self-hosted, podcast]
-    timeout-minutes: 90
-    env:
-      DAY: ${{ needs.day.outputs.day }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - run: uv sync --locked --no-dev && uv run --no-sync playwright install chromium
-      - run: deploy/retry.sh uv run --no-sync podcast fetch --day "$DAY" ${ARTICLES:+--articles "$ARTICLES"}
+    if: ${{ contains(fromJSON('["all","economist"]'), inputs.source || 'all') }}
+    uses: ./.github/workflows/episode.yml
+    with:
+      source: economist
+      day: ${{ needs.day.outputs.day }}
+      step: ${{ inputs.step }}
+      episode: ${{ inputs.episode }}
+      articles: ${{ inputs.articles }}
+      minutes: ${{ inputs.minutes }}
+      model: ${{ inputs.model }}
+      articles_from: ${{ inputs.articles_from }}
 
-  script:
-    needs: [day, fetch]
-    if: ${{ !cancelled() && !failure() && contains(fromJSON('["all","script"]'), inputs.step || 'all') }}
-    runs-on: [self-hosted, podcast]
-    timeout-minutes: 60
-    env:
-      DAY: ${{ needs.day.outputs.day }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - run: uv sync --locked --no-dev
-      - run: >-
-          deploy/retry.sh uv run --no-sync podcast script --day "$DAY" ${EPISODE:+--episode "$EPISODE"}
-          ${ARTICLES:+--articles "$ARTICLES"} ${MINUTES:+--minutes "$MINUTES"}
-          ${MODEL:+--model "$MODEL"} ${ARTICLES_FROM:+--articles-from "$ARTICLES_FROM"}
-
-  audio:
-    needs: [day, script]
-    if: ${{ !cancelled() && !failure() && contains(fromJSON('["all","audio"]'), inputs.step || 'all') }}
-    runs-on: [self-hosted, podcast]
-    timeout-minutes: 60
-    env:
-      DAY: ${{ needs.day.outputs.day }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - run: uv sync --locked --no-dev
-      - run: deploy/retry.sh uv run --no-sync podcast audio --day "$DAY" ${EPISODE:+--episode "$EPISODE"}
-
-  publish:
-    needs: [day, audio]
-    if: ${{ !cancelled() && !failure() && contains(fromJSON('["all","publish"]'), inputs.step || 'all') }}
-    runs-on: [self-hosted, podcast]
-    timeout-minutes: 30
-    env:
-      DAY: ${{ needs.day.outputs.day }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - run: uv sync --locked --no-dev
-      - run: deploy/retry.sh uv run --no-sync podcast publish --day "$DAY" ${EPISODE:+--episode "$EPISODE"}
-      - name: delete local files older than 14 days
-        run: uv run --no-sync podcast cleanup
-      - name: tell healthchecks.io the episode is out
-        run: uv run --no-sync podcast ping
+  wsj:
+    needs: day
+    if: ${{ contains(fromJSON('["all","wsj"]'), inputs.source || 'all') }}
+    uses: ./.github/workflows/episode.yml
+    with:
+      source: wsj
+      day: ${{ needs.day.outputs.day }}
+      step: ${{ inputs.step }}
+      episode: ${{ inputs.episode }}
+      articles: ${{ inputs.articles }}
+      minutes: ${{ inputs.minutes }}
+      model: ${{ inputs.model }}
+      articles_from: ${{ inputs.articles_from }}

@@ -6,6 +6,12 @@ sources:
     name: The Economist       # named in the prompt
     label: エコノミスト        # in episode titles
     homepage: https://www.economist.com
+  wsj:
+    name: The Wall Street Journal
+    label: WSJ
+    homepage: https://www.wsj.com
+    fetcher: inbox            # DataDome blocks Playwright; deploy/wsj-reader.sh reads it
+    inbox: /srv/podcast-inbox/wsj
 
 fetch:
   homepage_top_n: 15        # stories read from the homepage, in order
@@ -32,7 +38,7 @@ publish:
   # The feed URL is https://<bucket>.s3.<region>.amazonaws.com/<token>/feed.xml unless `base_url` is set.
   token_param: /podcast/feed_token
   title: 朝のニュース
-  keep_episodes: 28
+  keep_episodes: 28      # two a day
 
 aws:
   region: ap-northeast-1

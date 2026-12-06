@@ -90,7 +90,7 @@ def fetch(
 ) -> None:
     """Homepage order -> full text for one source's top unused stories, slowly, once each."""
     from podcast import script as script_mod
-    from podcast.fetch import fetch_articles, select_for_fetch
+    from podcast.fetch import fetch_articles, inbox, select_for_fetch
     from podcast.fetch.browser import persistent_context
     from podcast.fetch.homepage import homepage_ranks, save_ranks
 
@@ -106,16 +106,33 @@ def fetch(
     d = _day(day)
     html_dir = cfg.data_path / d.isoformat() / "html"
     scfg = cfg.sources[source]
-    with persistent_context(cfg) as ctx:
-        page = ctx.pages[0] if ctx.pages else ctx.new_page()
-        urls = homepage_ranks(
-            page, source, scfg.homepage, cfg.fetch.homepage_top_n, html_dir, today=d
+    if scfg.fetcher == "inbox":
+        # No browser: another process reads the stories and leaves <inbox>/<day>.json.
+        path = Path(scfg.inbox or "") / f"{d.isoformat()}.json"
+        if not inbox.wait_for_file(path):
+            log.error(
+                "%s reader produced no file for %s (%s); see journalctl --user -u "
+                "wsj-reader on the box",
+                source,
+                d.isoformat(),
+                path,
+            )
+            raise typer.Exit(3)  # not retried by deploy/retry.sh
+        log.info(
+            "%s inbox: imported %d articles", source, inbox.import_articles(conn, source, path, d)
         )
-        save_ranks(conn, source, urls, d)
-        log.info("%s homepage: %d story links", source, len(urls))
-        stats = fetch_articles(
-            cfg, conn, ctx, select_for_fetch(conn, d, cfg.fetch.max_articles, source), html_dir
-        )
+        stats = {}
+    else:
+        with persistent_context(cfg) as ctx:
+            page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            urls = homepage_ranks(
+                page, source, scfg.homepage, cfg.fetch.homepage_top_n, html_dir, today=d
+            )
+            save_ranks(conn, source, urls, d)
+            log.info("%s homepage: %d story links", source, len(urls))
+            stats = fetch_articles(
+                cfg, conn, ctx, select_for_fetch(conn, d, cfg.fetch.max_articles, source), html_dir
+            )
     usable = len(
         script_mod.top_articles(conn, d, cfg.script.articles, _default_ep(d, source), source)
     )

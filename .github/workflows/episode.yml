@@ -1,0 +1,93 @@
+name: Episode
+
+# One source's episode: fetch -> script -> audio -> publish. Called twice by daily.yml (once per
+# source), as independent jobs, so one source failing leaves the other's episode untouched.
+# No `concurrency:` here: the caller's group already serializes runs, and a second group could
+# deadlock with it.
+on:
+  workflow_call:
+    inputs:
+      source:
+        type: string
+        required: true
+      day:
+        type: string
+        required: true
+      step:
+        type: string
+        default: all
+      episode:
+        type: string
+        default: ''
+      articles:
+        type: string
+        default: ''
+      minutes:
+        type: string
+        default: ''
+      model:
+        type: string
+        default: ''
+      articles_from:
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  PODCAST_HOME: /home/podcast/podcast
+  SOURCE: ${{ inputs.source }}
+  DAY: ${{ inputs.day }}
+  EPISODE: ${{ inputs.episode }}
+  ARTICLES: ${{ inputs.articles }}
+  MINUTES: ${{ inputs.minutes }}
+  MODEL: ${{ inputs.model }}
+  ARTICLES_FROM: ${{ inputs.articles_from }}
+
+jobs:
+  fetch:
+    if: ${{ contains(fromJSON('["all","fetch"]'), inputs.step || 'all') }}
+    runs-on: [self-hosted, podcast]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: uv sync --locked --no-dev && uv run --no-sync playwright install chromium
+      - run: deploy/retry.sh uv run --no-sync podcast fetch --source "$SOURCE" --day "$DAY" ${ARTICLES:+--articles "$ARTICLES"}
+
+  script:
+    needs: fetch
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["all","script"]'), inputs.step || 'all') }}
+    runs-on: [self-hosted, podcast]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: uv sync --locked --no-dev
+      - run: >-
+          deploy/retry.sh uv run --no-sync podcast script --source "$SOURCE" --day "$DAY" ${EPISODE:+--episode "$EPISODE"}
+          ${ARTICLES:+--articles "$ARTICLES"} ${MINUTES:+--minutes "$MINUTES"}
+          ${MODEL:+--model "$MODEL"} ${ARTICLES_FROM:+--articles-from "$ARTICLES_FROM"}
+
+  audio:
+    needs: script
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["all","audio"]'), inputs.step || 'all') }}
+    runs-on: [self-hosted, podcast]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: uv sync --locked --no-dev
+      - run: deploy/retry.sh uv run --no-sync podcast audio --source "$SOURCE" --day "$DAY" ${EPISODE:+--episode "$EPISODE"}
+
+  publish:
+    needs: audio
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["all","publish"]'), inputs.step || 'all') }}
+    runs-on: [self-hosted, podcast]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: uv sync --locked --no-dev
+      - run: deploy/retry.sh uv run --no-sync podcast publish --source "$SOURCE" --day "$DAY" ${EPISODE:+--episode "$EPISODE"}
+      - name: delete local files older than 14 days
+        run: uv run --no-sync podcast cleanup
+      - name: tell healthchecks.io the episode is out
+        run: uv run --no-sync podcast ping

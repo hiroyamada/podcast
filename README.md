@@ -49,3 +49,18 @@ uv run podcast voices                   # list ElevenLabs voice ids for config.y
   `podcast` user, Chromium's AppArmor profile, the Actions runner under systemd hardening, the
   04:30 timer). `make setup-box` is safe to re-run.
 - Runner log: `make logs`. Shell: `make ssh`.
+
+## The WSJ reader
+
+WSJ blocks Playwright, so its stories are read by `deploy/wsj-reader.sh`: a headless
+`claude -p --chrome` run (prompt: `deploy/wsj-reader.prompt.md`) that drives a logged-in Chrome
+through the Claude in Chrome extension, opens the top 8 homepage stories one at a time, and
+writes them to `/srv/podcast-inbox/wsj/<day>.json`. `podcast fetch --source wsj`
+(`fetcher: inbox` in config.yaml) waits up to 20 minutes for that file and imports it; no
+browser is started. Set `READER_BROWSER_ID` to the extension's device id (see
+`wsj-reader.service`, which reads it from `~/podcast-reader/env`).
+
+- If WSJ shows a verification check, or the login is gone, the reader stops without interacting
+  and writes nothing: no WSJ episode that day (fetch exits 3, not retried). The Economist
+  episode is unaffected.
+- Each source runs its own chain (`episode.yml`, called once per source by `daily.yml`).

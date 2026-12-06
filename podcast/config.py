@@ -16,6 +16,8 @@ class SourceCfg(BaseModel):
     homepage: str
     name: str = ""  # shown to the script model; default: the source key
     label: str = ""  # short label in episode titles; default: the source key
+    fetcher: str = "playwright"  # playwright | inbox (articles read by the WSJ reader)
+    inbox: str | None = None  # inbox: folder holding <day>.json
 
 
 class FetchCfg(BaseModel):
