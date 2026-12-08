@@ -41,7 +41,17 @@ def fail(why):
 try:
     data = json.loads(text)
 except ValueError as e:
-    fail(f"output is not JSON ({e})")
+    # The reply sometimes opens with a sentence of chat before the JSON: decode from the
+    # first "[" or "{" that starts a valid JSON value.
+    data = None
+    for m in re.finditer(r"[\[{]", text):
+        try:
+            data, _ = json.JSONDecoder().raw_decode(text, m.start())
+            break
+        except ValueError:
+            continue
+    if data is None:
+        fail(f"output is not JSON ({e})")
 if isinstance(data, dict):
     fail(f"reader reported {data.get('error', data)!r}")
 if not isinstance(data, list) or not data:
