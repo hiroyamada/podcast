@@ -10,7 +10,7 @@ sources:
     name: The Wall Street Journal
     label: WSJ
     homepage: https://www.wsj.com
-    fetcher: inbox            # DataDome blocks Playwright; deploy/wsj-reader.sh reads it
+    fetcher: inbox            # DataDome blocks Playwright; paused until the newsletter fetcher
     inbox: /srv/podcast-inbox/wsj
 
 fetch:

@@ -62,7 +62,7 @@ Each stage is a `podcast` CLI command and a separate job in the GitHub Actions w
 - **Retry and resume.** Each stage is its own workflow job, wrapped in `deploy/retry.sh`
   (3 attempts, 10 minutes apart). Because stages persist their output, **Re-run failed jobs**
   on GitHub resumes at the failed stage instead of starting over. Exit codes carry meaning: `3`
-  (expired login, or the WSJ reader left no file) is never retried because retrying cannot help;
+  (expired login, or a source's inbox has no file) is never retried because retrying cannot help;
   `4` is a rejected script, `5` a rejected MP3 (under about a minute of audio).
 - **One independent chain per source.** `daily.yml` calls `episode.yml` once per source, so a bot
   check on one site does not stop the other episode.
@@ -96,7 +96,7 @@ deep-merged on top. The main sections:
 
 | Section | What it controls |
 | --- | --- |
-| `sources` | One entry per news source: `homepage`, display `name`/`label`, and the `fetcher` (`playwright`, or `inbox` for the WSJ reader) |
+| `sources` | One entry per news source: `homepage`, display `name`/`label`, and the `fetcher` (`playwright`, or `inbox` for articles dropped in a folder) |
 | `fetch` | How many homepage stories to read, how many articles to fetch, pause range, minimum word count |
 | `script` | LLM model id on OpenRouter, number of articles, episode length in minutes |
 | `elevenlabs` | Model and the voice id for each speaker (`podcast voices` lists yours) |
@@ -160,14 +160,10 @@ In **Actions → Daily episodes**, *Run workflow* takes `source` (all / economis
 (all or one stage), `day`, and the same options as the CLI: `episode`, `articles`, `minutes`,
 `model`, `articles_from`. The timer starts the same workflow with no inputs.
 
-**WSJ.** The WSJ site blocks Playwright, so its stories are read by `deploy/wsj-reader.sh`, which
-runs a headless `claude -p --chrome` session (prompt: `deploy/wsj-reader.prompt.md`) that drives
-a desktop's own logged-in Chrome through the Claude in Chrome extension and writes the stories to
-an inbox file. `podcast fetch --source wsj` (`fetcher: inbox`) waits up to 20 minutes for that
-file and imports it. The reader needs a machine with a logged-in desktop session; it takes the
-extension's device id as `READER_BROWSER_ID` and runs from the `wsj-reader.service`/`.timer`
-systemd user units (04:00, before the 04:30 run). If the reader hits a verification check or a
-logged-out page it stops without interacting and writes nothing, so that day has no WSJ episode.
+**WSJ.** The WSJ site blocks Playwright, so the WSJ is paused in the daily run: it runs only when
+`source` is `wsj`. Its stories will come from the WSJ email newsletters instead (fetcher to come).
+`podcast fetch --source wsj` (`fetcher: inbox`) currently imports `<inbox>/<day>.json` if one is
+there.
 
 ## Project layout
 
@@ -183,9 +179,9 @@ podcast/
   elevenlabs.py   Text-to-dialogue request with retries and chunking
   publish.py      S3 upload and RSS feed
   prompt_ja.md    The show prompt
-  fetch/          browser, homepage ranking, extraction, paywall classifier, login, WSJ inbox
+  fetch/          browser, homepage ranking, extraction, paywall classifier, login, inbox import
 tests/            pytest suite and small HTML fixtures
-deploy/           Box provisioning, runner and timer setup, retry wrapper, WSJ reader
+deploy/           Box provisioning, runner and timer setup, retry wrapper
 .github/workflows/ daily.yml (entry point) and episode.yml (one source's chain)
 ```
 
@@ -199,8 +195,7 @@ deploy/           Box provisioning, runner and timer setup, retry wrapper, WSJ r
 - Tests cover the logic with fakes (selection, parsing, feed XML, retry behavior, URL vetting,
   attempt numbering); the live browser, OpenRouter, ElevenLabs and AWS calls are not exercised
   by the suite, and there is no CI workflow for tests yet.
-- The WSJ path depends on a logged-in desktop session and a browser extension, which makes it
-  the most fragile part.
+- The WSJ episode is paused until the newsletter fetcher exists.
 - The deploy scripts target Ubuntu 24.04 and AWS, and assume a single runner (jobs run one after
   another).
 

@@ -111,8 +111,7 @@ def fetch(
         path = Path(scfg.inbox or "") / f"{d.isoformat()}.json"
         if not inbox.wait_for_file(path):
             log.error(
-                "%s reader produced no file for %s (%s); see journalctl --user -u "
-                "wsj-reader on the box",
+                "%s inbox has no file for %s (%s)",
                 source,
                 d.isoformat(),
                 path,

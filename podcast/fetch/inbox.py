@@ -1,6 +1,6 @@
-"""Import articles read by an outside reader (the WSJ reader on the box) from an inbox folder.
+"""Import articles that something outside the pipeline dropped in an inbox folder.
 
-The reader writes <inbox>/<day>.json: [{"rank", "url", "title", "dek", "text"}, ...].
+The file is <inbox>/<day>.json: [{"rank", "url", "title", "dek", "text"}, ...].
 """
 
 from __future__ import annotations
