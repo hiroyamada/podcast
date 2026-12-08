@@ -98,7 +98,7 @@ jobs:
 
   wsj:
     needs: day
-    if: ${{ contains(fromJSON('["all","wsj"]'), inputs.source || 'all') }}
+    if: ${{ inputs.source == 'wsj' }}  # paused in the daily run until the newsletter fetcher
     uses: ./.github/workflows/episode.yml
     with:
       source: wsj
