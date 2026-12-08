@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Set up the box, or repair it: safe to re-run. Runs on the box as `ubuntu` (sudo).
+# Set up the box, or repair it: safe to re-run. Runs on the box as its login user (with sudo).
 #   laptop$ make setup-box     (copies this script over and passes REPO, PODCAST_BUCKET and a
 #                               runner registration token)
 #
@@ -27,11 +27,11 @@ sudo env DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recomme
   ca-certificates git curl xvfb x11vnc novnc websockify \
   fonts-noto-cjk fonts-noto-color-emoji sqlite3 tzdata libatomic1
 
-sudo tee /etc/systemd/system/xvfb.service >/dev/null <<'UNIT'
+sudo tee /etc/systemd/system/xvfb.service >/dev/null <<UNIT
 [Unit]
 Description=Xvfb virtual display :99
 [Service]
-User=ubuntu
+User=$USER
 ExecStart=/usr/bin/Xvfb :99 -screen 0 1440x900x24 -nolisten tcp
 Restart=always
 [Install]
@@ -90,7 +90,7 @@ PrivateTmp=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
-RestrictSUIDSGID=yes
+# No RestrictSUIDSGID: it breaks tar (ENOSYS) on Ubuntu 26.04; NoNewPrivileges covers it.
 UNIT
 sudo systemctl daemon-reload
 sudo systemctl enable $SVC
