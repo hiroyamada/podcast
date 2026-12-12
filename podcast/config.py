@@ -21,7 +21,7 @@ class SourceCfg(BaseModel):
 
 
 class FetchCfg(BaseModel):
-    homepage_top_n: int = 15
+    homepage_top_n: int = 40
     max_articles: int = 8
     delay_seconds: tuple[float, float] = (15, 40)
     proxy: str | None = None

@@ -14,7 +14,8 @@ sources:
     inbox: /srv/podcast-inbox/wsj
 
 fetch:
-  homepage_top_n: 15        # stories read from the homepage, in order
+  homepage_top_n: 40        # story links read from the homepage, in order; deep enough that
+                            # quiet weekends still have unused ones
   max_articles: 8           # we only use 5; fetch a few spare
   delay_seconds: [15, 40]
   min_words: 300

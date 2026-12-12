@@ -146,7 +146,8 @@ def fetch(
         if usable < cfg.script.articles:
             raise typer.Exit(3)
     if not usable:
-        log.error("no usable articles (homepage blocked?); see data/%s/html", d.isoformat())
+        log.error("no usable articles: no story links on the homepage, or all %d were used "
+                  "in earlier episodes; see data/%s/html", cfg.fetch.homepage_top_n, d.isoformat())
         raise typer.Exit(1)
 
 
