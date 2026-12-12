@@ -90,7 +90,7 @@ def fetch(
 ) -> None:
     """Homepage order -> full text for one source's top unused stories, slowly, once each."""
     from podcast import script as script_mod
-    from podcast.fetch import fetch_articles, inbox, select_for_fetch
+    from podcast.fetch import fetch_articles, newsletter, select_for_fetch
     from podcast.fetch.browser import persistent_context
     from podcast.fetch.homepage import homepage_ranks, save_ranks
 
@@ -106,20 +106,22 @@ def fetch(
     d = _day(day)
     html_dir = cfg.data_path / d.isoformat() / "html"
     scfg = cfg.sources[source]
-    if scfg.fetcher == "inbox":
-        # No browser: another process reads the stories and leaves <inbox>/<day>.json.
-        path = Path(scfg.inbox or "") / f"{d.isoformat()}.json"
-        if not inbox.wait_for_file(path):
+    if scfg.fetcher == "newsletter":
+        # No browser: the day's email digest(s) from the box's Gmail account.
+        ncfg = scfg.newsletter
+        assert ncfg, f"source {source} needs a newsletter: block"
+        issues = newsletter.find_issues(
+            ncfg,
+            secrets.get(ncfg.user_param, cfg.aws.region),
+            secrets.get(ncfg.password_param, cfg.aws.region),
+        )
+        if not issues:
             log.error(
-                "%s inbox has no file for %s (%s)",
-                source,
-                d.isoformat(),
-                path,
+                "no What's News issue for %s (none on Sun/Mon mornings); not retried", d.isoformat()
             )
             raise typer.Exit(3)  # not retried by deploy/retry.sh
-        log.info(
-            "%s inbox: imported %d articles", source, inbox.import_articles(conn, source, path, d)
-        )
+        n = newsletter.import_issues(conn, source, issues, d)
+        log.info("%s newsletter: %d issues found, %d new", source, len(issues), n)
         stats = {}
     else:
         with persistent_context(cfg) as ctx:
@@ -186,11 +188,19 @@ def script(
     if not arts:
         log.error("no fetched %s articles for %s; run fetch first", source, d.isoformat())
         raise typer.Exit(1)
-    if len(arts) < cfg.script.articles:
+    digest = cfg.sources[source].fetcher == "newsletter"  # one row holds many stories
+    if len(arts) < cfg.script.articles and not digest:
         log.warning("only %d unused articles available", len(arts))
     log.info("model %s; articles: %s", cfg.script.model, [a["title"] for a in arts])
     text, usage = llm.complete(
-        cfg, script_mod.build_prompt(arts, minutes, cfg.sources[source].name)
+        cfg,
+        script_mod.build_prompt(
+            arts,
+            minutes,
+            cfg.sources[source].name,
+            cfg.sources[source].prompt,
+            cfg.script.articles if digest else None,
+        ),
     )
     path = attempts.next_path(_folder(cfg, ep), "script", "txt")
     if problem := script_mod.check(script_mod.parse(text), minutes):
@@ -272,7 +282,7 @@ def publish(
         raise typer.Exit(1)
     log.info("using %s", mp3_path.name)
     sources = json.loads(attempts.sources_for(mp3_path).read_text())
-    notes = "\n".join(f"{s['title']} — {s['url']}" for s in sources)
+    notes = publish_mod.show_notes(sources)
     token = secrets.get(cfg.publish.token_param, cfg.aws.region)
     title = publish_mod.episode_title(cfg.sources[source].label, d, ep, _default_ep(d, source))
     publish_mod.publish(cfg, conn, ep, mp3_path.read_bytes(), title, notes, token)

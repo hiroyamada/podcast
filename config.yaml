@@ -9,9 +9,14 @@ sources:
   wsj:
     name: The Wall Street Journal
     label: WSJ
-    homepage: https://www.wsj.com
-    fetcher: inbox            # DataDome blocks Playwright; paused until the newsletter fetcher
-    inbox: /srv/podcast-inbox/wsj
+    # DataDome blocks Playwright, so the WSJ comes from its "What's News" email digest.
+    fetcher: newsletter
+    prompt: prompt_ja_digest.md
+    newsletter:
+      user_param: /podcast/gmail_user
+      password_param: /podcast/gmail_app_password
+      sender: access@interactive.wsj.com
+      name_contains: What's News
 
 fetch:
   homepage_top_n: 40        # story links read from the homepage, in order; deep enough that

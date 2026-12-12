@@ -6,8 +6,8 @@
 # Installs system packages, Xvfb on :99 (Chromium always runs headful), the `podcast` user
 # (no sudo) with uv, the AppArmor profile that lets Playwright's Chromium use its sandbox,
 # and the GitHub Actions runner that runs .github/workflows/daily.yml as `podcast`, under
-# systemd hardening (read-only OS, writes only to /home/podcast), plus the 04:30 timer that
-# starts that workflow (deploy/trigger.py).
+# systemd hardening (read-only OS, writes only to /home/podcast), plus the timers that
+# start that workflow, one per source: Economist 04:30, WSJ 08:00 (deploy/trigger.py).
 set -euo pipefail
 TOKEN=${1:-}                    # runner registration token, needed the first time only
 REPO=${REPO:?set REPO=owner/name of the GitHub repo (make setup-box does)}
@@ -95,11 +95,18 @@ UNIT
 sudo systemctl daemon-reload
 sudo systemctl enable $SVC
 sudo systemctl restart $SVC
-# Start the workflow at 04:30 from here: GitHub's own schedule trigger is late or skips days.
+# Start the workflow from here: GitHub's own schedule trigger is late or skips days. One timer
+# per source: the Economist at 04:30, the WSJ (its What's News email arrives ~07:30-07:50
+# Tokyo, Tue-Sat mornings) at 08:00.
 sudo install -D -m 644 "$(dirname "$0")/trigger.py" /usr/local/lib/podcast/trigger.py
-sudo tee /etc/systemd/system/podcast-trigger.service >/dev/null <<UNIT
+sudo rm -f /etc/systemd/system/podcast-trigger.service /etc/systemd/system/podcast-trigger.timer
+sudo systemctl disable --now podcast-trigger.timer 2>/dev/null || true   # the old unnamed pair
+for spec in "economist|*-*-* 04:30:00" "wsj|Tue..Sat *-*-* 08:00:00"; do
+  SRC=${spec%%|*}
+  WHEN=${spec#*|}
+sudo tee /etc/systemd/system/podcast-trigger-$SRC.service >/dev/null <<UNIT
 [Unit]
-Description=Start the daily podcast workflow on GitHub Actions
+Description=Start the $SRC podcast workflow on GitHub Actions
 After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=2h
@@ -108,6 +115,7 @@ StartLimitBurst=4
 Type=oneshot
 User=$U
 Environment=GITHUB_REPO=$REPO
+Environment=TRIGGER_SOURCE=$SRC
 ExecStart=$H/.local/bin/uv run --no-project --with boto3==$BOTO3_VERSION python /usr/local/lib/podcast/trigger.py
 Restart=on-failure
 RestartSec=10min
@@ -117,15 +125,16 @@ ProtectHome=read-only
 ReadWritePaths=$H
 PrivateTmp=yes
 UNIT
-sudo tee /etc/systemd/system/podcast-trigger.timer >/dev/null <<'UNIT'
+sudo tee /etc/systemd/system/podcast-trigger-$SRC.timer >/dev/null <<UNIT
 [Unit]
-Description=Daily podcast at 04:30 Tokyo time
+Description=Daily $SRC podcast ($WHEN Tokyo time)
 [Timer]
-OnCalendar=*-*-* 04:30:00 Asia/Tokyo
+OnCalendar=$WHEN Asia/Tokyo
 Persistent=true
 [Install]
 WantedBy=timers.target
 UNIT
+done
 sudo systemctl daemon-reload
-sudo systemctl enable --now podcast-trigger.timer
-echo "box ready; runner service: $SVC; next trigger: $(systemctl show podcast-trigger.timer -p NextElapseUSecRealtime --value)"
+sudo systemctl enable --now podcast-trigger-economist.timer podcast-trigger-wsj.timer
+echo "box ready; runner service: $SVC; next triggers: $(systemctl list-timers 'podcast-trigger-*' --no-legend | awk '{print $1, $2, $NF}')"

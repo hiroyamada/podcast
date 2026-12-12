@@ -7,8 +7,9 @@ name: Daily episodes
 # $PODCAST_HOME, outside the checkout. Each step is retried by deploy/retry.sh; "Re-run failed
 # jobs" resumes a run. One runner, so the jobs run one after another.
 #
-# Started at 04:30 Tokyo time by podcast-trigger.timer on the box (deploy/trigger.py, which sends
-# no inputs: every source), not by `schedule:`, which ran hours late or not at all.
+# Started on the box by one timer per source (deploy/trigger.py sends `source`): economist at
+# 04:30 Tokyo time, wsj at 08:00 Tue-Sat (its What's News email arrives ~07:30-07:50), not by `schedule:`, which ran hours
+# late or not at all.
 on:
   workflow_dispatch:
     inputs:
@@ -98,7 +99,7 @@ jobs:
 
   wsj:
     needs: day
-    if: ${{ inputs.source == 'wsj' }}  # paused in the daily run until the newsletter fetcher
+    if: ${{ contains(fromJSON('["all","wsj"]'), inputs.source || 'all') }}
     uses: ./.github/workflows/episode.yml
     with:
       source: wsj

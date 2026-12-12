@@ -62,14 +62,14 @@ Each stage is a `podcast` CLI command and a separate job in the GitHub Actions w
 - **Retry and resume.** Each stage is its own workflow job, wrapped in `deploy/retry.sh`
   (3 attempts, 10 minutes apart). Because stages persist their output, **Re-run failed jobs**
   on GitHub resumes at the failed stage instead of starting over. Exit codes carry meaning: `3`
-  (expired login, or a source's inbox has no file) is never retried because retrying cannot help;
+  (expired login, or no What's News issue arrived) is never retried because retrying cannot help;
   `4` is a rejected script, `5` a rejected MP3 (under about a minute of audio).
 - **One independent chain per source.** `daily.yml` calls `episode.yml` once per source, so a bot
   check on one site does not stop the other episode.
 - **Self-hosted runner, started by a timer on the box.** Fetching needs the box's fixed IP and
   its logged-in browser profile, so the Actions jobs run on a self-hosted runner. GitHub's
   `schedule:` trigger ran hours late or skipped days, so a systemd timer on the box dispatches
-  the workflow at 04:30 instead (`deploy/trigger.py`, using a fine-grained token that can only
+  the workflow instead (one timer per source: Economist 04:30, WSJ 08:00 Tue-Sat) (`deploy/trigger.py`, using a fine-grained token that can only
   start workflows in this repo). Actions still provides run buttons, per-step logs and the
   re-run UI.
 - **Hardening.** The runner is a dedicated `podcast` user without sudo, under systemd sandboxing
@@ -96,7 +96,7 @@ deep-merged on top. The main sections:
 
 | Section | What it controls |
 | --- | --- |
-| `sources` | One entry per news source: `homepage`, display `name`/`label`, and the `fetcher` (`playwright`, or `inbox` for articles dropped in a folder) |
+| `sources` | One entry per news source: `homepage`, display `name`/`label`, and the `fetcher` (`playwright`, or `newsletter`: an email digest, with a `newsletter:` block and optional `prompt` file) |
 | `fetch` | How many homepage stories to read, how many articles to fetch, pause range, minimum word count |
 | `script` | LLM model id on OpenRouter, number of articles, episode length in minutes |
 | `elevenlabs` | Model and the voice id for each speaker (`podcast voices` lists yours) |
@@ -152,18 +152,37 @@ The pipeline runs on a single Ubuntu 24.04 box (`deploy/provision.sh` creates on
   and lets the role upload there.
 - `make setup-box PODCAST_HOST=<address> PODCAST_BUCKET=<bucket>` installs packages and Xvfb, the
   `podcast` user, the Chromium AppArmor profile, the GitHub Actions runner (label `podcast`) with
-  systemd hardening, and the 04:30 Asia/Tokyo timer. It is safe to re-run.
+  systemd hardening, and the two Asia/Tokyo trigger timers. It is safe to re-run.
 - `make login` tunnels noVNC to the box so you can renew a site login by hand; `make logs` shows
   the runner's log.
 
 In **Actions → Daily episodes**, *Run workflow* takes `source` (all / economist / wsj), `step`
 (all or one stage), `day`, and the same options as the CLI: `episode`, `articles`, `minutes`,
-`model`, `articles_from`. The timer starts the same workflow with no inputs.
+`model`, `articles_from`. The timers start the same workflow with `source` set.
 
-**WSJ.** The WSJ site blocks Playwright, so the WSJ is paused in the daily run: it runs only when
-`source` is `wsj`. Its stories will come from the WSJ email newsletters instead (fetcher to come).
-`podcast fetch --source wsj` (`fetcher: inbox`) currently imports `<inbox>/<day>.json` if one is
-there.
+**WSJ.** The WSJ site blocks Playwright, so its episode is built from the "What's News" email
+digest instead. The box has its own Gmail account subscribed to it; `podcast fetch --source wsj`
+(`fetcher: newsletter`) reads that mailbox over IMAP, read-only (`BODY.PEEK`, nothing is marked
+read or changed), takes the What's News issues received in the last 20 hours (not the "Action
+Required" or "Welcome" mails), turns each into plain text without the footer, and stores it as one
+article. If none has arrived yet it checks every 2 minutes for up to 30. The script step then uses
+`prompt_ja_digest.md`, which picks the ~5 most important stories from the digest.
+
+- Schedule: the Economist at 04:30 Tokyo, the WSJ at 08:00 Tue-Sat (the issue arrives about
+  07:30-07:50 for the previous US evening). There is no issue on Sunday and Monday mornings, so no
+  WSJ episode then; with no issue the fetch exits 3 (not retried) and the Economist is unaffected.
+- Credentials are SSM parameters, never in the repo: `/podcast/gmail_user` (the address) and
+  `/podcast/gmail_app_password` (a Google app password, SecureString). Add them without echoing
+  the password:
+
+  ```bash
+  aws ssm put-parameter --region ap-northeast-1 --name /podcast/gmail_user --type String \
+    --value 'address@example.com' --overwrite
+  read -rs P && aws ssm put-parameter --region ap-northeast-1 --name /podcast/gmail_app_password \
+    --type SecureString --value "$P" --overwrite; unset P
+  ```
+
+  Spaces in the app password are ignored.
 
 ## Project layout
 
@@ -178,8 +197,8 @@ podcast/
   llm.py          OpenRouter chat call
   elevenlabs.py   Text-to-dialogue request with retries and chunking
   publish.py      S3 upload and RSS feed
-  prompt_ja.md    The show prompt
-  fetch/          browser, homepage ranking, extraction, paywall classifier, login, inbox import
+  prompt_ja.md    The show prompt (prompt_ja_digest.md: the variant for an email digest)
+  fetch/          browser, homepage ranking, extraction, paywall classifier, login, newsletter (IMAP) import
 tests/            pytest suite and small HTML fixtures
 deploy/           Box provisioning, runner and timer setup, retry wrapper
 .github/workflows/ daily.yml (entry point) and episode.yml (one source's chain)
@@ -195,7 +214,8 @@ deploy/           Box provisioning, runner and timer setup, retry wrapper
 - Tests cover the logic with fakes (selection, parsing, feed XML, retry behavior, URL vetting,
   attempt numbering); the live browser, OpenRouter, ElevenLabs and AWS calls are not exercised
   by the suite, and there is no CI workflow for tests yet.
-- The WSJ episode is paused until the newsletter fetcher exists.
+- The WSJ episode covers only what the "What's News" email digest mentions, and there is none on
+  Sunday and Monday mornings (Tokyo).
 - The deploy scripts target Ubuntu 24.04 and AWS, and assume a single runner (jobs run one after
   another).
 

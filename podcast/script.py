@@ -7,7 +7,7 @@ import sqlite3
 from datetime import date
 from pathlib import Path
 
-PROMPT = Path(__file__).parent / "prompt_ja.md"
+PROMPT = Path(__file__).parent / "prompt_ja.md"  # default; others sit beside it
 LINE = re.compile(r"^\s*(男|女)\s*[:：]\s*(.+?)\s*$")
 
 
@@ -54,13 +54,19 @@ def mark_used(conn: sqlite3.Connection, episode: str, articles: list[sqlite3.Row
 
 
 def build_prompt(
-    articles: list[sqlite3.Row], minutes: int = 5, source: str = "The Economist"
+    articles: list[sqlite3.Row],
+    minutes: int = 5,
+    source: str = "The Economist",
+    prompt: str = "prompt_ja.md",
+    stories: int | None = None,
 ) -> str:
+    """`stories` is {articles} when a row holds many stories (a digest); default: the rows."""
     head = (
-        PROMPT.read_text()
+        (PROMPT.parent / prompt)
+        .read_text()
         .strip()
         .replace("{minutes}", str(minutes))
-        .replace("{articles}", str(len(articles)))
+        .replace("{articles}", str(stories or len(articles)))
         .replace("{source}", source)
     )
     parts = [head, ""]

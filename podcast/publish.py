@@ -50,6 +50,14 @@ def episode_title(label: str, day: date, episode: str, default: str) -> str:
     )
 
 
+def show_notes(sources: list[dict]) -> str:
+    """One line per source article: "title — url"; just the title for mail: pseudo-urls."""
+    return "\n".join(
+        f"{s['title']} — {s['url']}" if s["url"].startswith("http") else s["title"]
+        for s in sources
+    )
+
+
 def publish(
     cfg: Config,
     conn: sqlite3.Connection,

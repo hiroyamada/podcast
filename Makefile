@@ -26,7 +26,7 @@ format:
 ssh:
 	$(SSH)
 
-# Set up or repair the box (packages, podcast user, AppArmor, GitHub Actions runner, 04:30 timer).
+# Set up or repair the box (packages, podcast user, AppArmor, GitHub Actions runner, trigger timers).
 setup-box:
 	scp $(SSH_OPTS) deploy/setup-box.sh deploy/trigger.py $(BOX):
 	$(SSH) "REPO=$(REPO) PODCAST_BUCKET=$(or $(PODCAST_BUCKET),$(error set PODCAST_BUCKET=<S3 bucket>)) ./setup-box.sh $$(gh api -X POST repos/$(REPO)/actions/runners/registration-token -q .token)"

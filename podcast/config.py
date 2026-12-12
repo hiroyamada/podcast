@@ -11,13 +11,23 @@ from pydantic import BaseModel, Field, model_validator
 ROOT = Path(__file__).resolve().parent.parent
 
 
+class NewsletterCfg(BaseModel):
+    """An email digest read from the box's Gmail account (secrets in SSM, never in the repo)."""
+
+    user_param: str = "/podcast/gmail_user"
+    password_param: str = "/podcast/gmail_app_password"
+    sender: str
+    name_contains: str
+
+
 class SourceCfg(BaseModel):
     enabled: bool = True
-    homepage: str
+    homepage: str = ""  # playwright fetcher only
     name: str = ""  # shown to the script model; default: the source key
     label: str = ""  # short label in episode titles; default: the source key
-    fetcher: str = "playwright"  # playwright | inbox (articles read by the WSJ reader)
-    inbox: str | None = None  # inbox: folder holding <day>.json
+    fetcher: str = "playwright"  # playwright | newsletter (a daily email digest)
+    newsletter: NewsletterCfg | None = None
+    prompt: str = "prompt_ja.md"  # file in podcast/
 
 
 class FetchCfg(BaseModel):
